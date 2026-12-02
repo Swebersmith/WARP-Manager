@@ -64,6 +64,7 @@ cmd_backup() {
   tar -czf "${archive}" -C / "var/lib/warp-manager/state.json" "var/lib/warp-manager/backups" 2>/dev/null || \
     tar -czf "${archive}" -C "${DATA_DIR}" state.json
   chmod 600 "${archive}"
+  chown -R warp-manager:warp-manager "${DATA_DIR}"
   echo "备份已创建：${archive}"
 }
 

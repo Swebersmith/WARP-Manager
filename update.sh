@@ -101,7 +101,8 @@ cp -a "${BIN_DIR}/warp-manager-server" "${BACKUP_DIR}/"
 cp -a "${LIBEXEC_DIR}/warp-manager-helper" "${BACKUP_DIR}/"
 cp -a "${BIN_DIR}/warp-manager" "${BACKUP_DIR}/"
 [[ -f "${DATA_DIR}/state.json" ]] && cp -a "${DATA_DIR}/state.json" "${BACKUP_DIR}/"
-chmod -R 0600 "${BACKUP_DIR}"
+chmod 0750 "${DATA_DIR}/backups" "${BACKUP_DIR}"
+chown -R warp-manager:warp-manager "${DATA_DIR}/backups"
 log_info "已备份至 ${BACKUP_DIR}"
 
 rollback() {
