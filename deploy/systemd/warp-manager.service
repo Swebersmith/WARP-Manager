@@ -1,0 +1,22 @@
+[Unit]
+Description=WARP Manager Web Panel
+Documentation=https://github.com/Swebersmith/WARP-Manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=warp-manager
+Group=warp-manager
+ExecStart=/usr/local/bin/warp-manager-server --listen 127.0.0.1:18080 --data-dir /var/lib/warp-manager --helper /usr/local/libexec/warp-manager-helper
+Restart=on-failure
+RestartSec=3
+MemoryMax=128M
+TasksMax=64
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/warp-manager
+
+[Install]
+WantedBy=multi-user.target

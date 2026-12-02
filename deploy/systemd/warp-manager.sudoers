@@ -1,0 +1,4 @@
+# Minimal privilege delegation for WARP Manager.
+# Only the fixed, strictly allowlisted helper binary may be invoked without password.
+Defaults:warp-manager !requiretty
+warp-manager ALL=(root) NOPASSWD: /usr/local/libexec/warp-manager-helper

@@ -1,0 +1,29 @@
+# Binaries
+/bin/
+/dist/
+*.exe
+*.out
+warp-manager-server
+warp-manager-helper
+
+# Local runtime & secrets
+/data/
+*.bak
+*.key
+*.pem
+*.secret
+auth.json
+state.json
+config.json
+.env
+.env.*
+
+# IDE & OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+coverage.txt
+coverage.html

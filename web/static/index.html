@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WARP Manager</title>
+  <link rel="stylesheet" href="/css/app.css">
+</head>
+<body>
+  <!-- Login View -->
+  <div id="login-view" class="login-shell hidden">
+    <div class="login-card">
+      <div class="login-header">
+        <div class="brand-mark"></div>
+        <div>
+          <h1 class="login-title">WARP Manager</h1>
+          <p class="muted" data-i18n="login.subtitle">Cloudflare WARP &amp; Hysteria2 控制面板</p>
+        </div>
+      </div>
+      <form id="login-form" class="form-stack">
+        <div class="field">
+          <label for="login-user" data-i18n="login.username">用户名</label>
+          <input id="login-user" type="text" autocomplete="username" value="admin" required>
+        </div>
+        <div class="field">
+          <label for="login-pass" data-i18n="login.password">密码</label>
+          <input id="login-pass" type="password" autocomplete="current-password" required>
+        </div>
+        <div id="login-error" class="alert alert-error hidden"></div>
+        <button id="login-submit" type="submit" class="btn btn-primary btn-full" data-i18n="login.submit">登录</button>
+      </form>
+      <div class="login-footer">
+        <button id="login-lang-btn" type="button" class="btn btn-ghost btn-sm">EN / 中文</button>
+        <button id="login-theme-btn" type="button" class="btn btn-ghost btn-sm" data-i18n="common.toggleTheme">切换主题</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main App Shell -->
+  <div id="app-shell" class="app-shell hidden">
+    <aside id="sidebar" class="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <span class="brand-mark"></span>
+          <span class="brand-name">WARP Manager</span>
+        </div>
+        <button id="sidebar-close" type="button" class="btn-icon mobile-only" aria-label="Close navigation">&times;</button>
+      </div>
+      <nav class="nav-list" aria-label="Primary">
+        <button class="nav-item active" data-page="overview" data-i18n="nav.overview">总览</button>
+        <button class="nav-item" data-page="warp" data-i18n="nav.warp">WARP 管理</button>
+        <button class="nav-item" data-page="rules" data-i18n="nav.rules">分流规则</button>
+        <button class="nav-item" data-page="network" data-i18n="nav.network">网络检测</button>
+        <button class="nav-item" data-page="monitor" data-i18n="nav.monitor">系统监控</button>
+        <button class="nav-item" data-page="logs" data-i18n="nav.logs">运行日志</button>
+        <button class="nav-item" data-page="settings" data-i18n="nav.settings">系统设置</button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="version-line">
+          <span class="muted">v<span id="app-version">0.1.0</span></span>
+          <span id="sidebar-user" class="muted">admin</span>
+        </div>
+        <div class="sidebar-controls">
+          <button id="lang-toggle" type="button" class="btn btn-ghost btn-sm">EN</button>
+          <button id="theme-toggle" type="button" class="btn btn-ghost btn-sm" data-i18n="common.themeDark">深色</button>
+          <button id="logout-btn" type="button" class="btn btn-ghost btn-sm" data-i18n="common.logout">退出</button>
+        </div>
+      </div>
+    </aside>
+
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden"></div>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="menu-btn" type="button" class="btn btn-ghost btn-sm mobile-only" aria-label="Menu">&#9776;</button>
+          <h2 id="page-title" class="page-title" data-i18n="nav.overview">总览</h2>
+        </div>
+        <div class="topbar-right">
+          <span id="topbar-mode-badge" class="badge badge-neutral">--</span>
+          <button id="refresh-page-btn" type="button" class="btn btn-secondary btn-sm" data-i18n="common.refresh">刷新</button>
+        </div>
+      </header>
+
+      <main id="page-content" class="page-content"></main>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script src="/js/i18n.js"></script>
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>

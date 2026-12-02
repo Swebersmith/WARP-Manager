@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build & Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+
+      - name: Run tests before release
+        run: go test -race ./...
+
+      - name: Build release archives (linux/amd64 & linux/arm64)
+        env:
+          VERSION: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          REPO_OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          PKG="github.com/Swebersmith/WARP-Manager/internal/config"
+          LDFLAGS="-s -w -X ${PKG}.Version=${VERSION} -X ${PKG}.Commit=${COMMIT:0:8} -X ${PKG}.BuildDate=${BUILD_DATE} -X ${PKG}.RepoOwner=${REPO_OWNER} -X ${PKG}.RepoName=${{ github.event.repository.name }}"
+
+          mkdir -p dist
+          for ARCH in amd64 arm64; do
+            STAGE="dist/stage-${ARCH}"
+            mkdir -p "${STAGE}/deploy/systemd"
+
+            CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o "${STAGE}/warp-manager-server" ./cmd/server
+            CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="${LDFLAGS}" -o "${STAGE}/warp-manager-helper" ./cmd/helper
+
+            cp scripts/warp-manager-cli.sh "${STAGE}/warp-manager"
+            cp update.sh "${STAGE}/update.sh"
+            cp uninstall.sh "${STAGE}/uninstall.sh"
+            cp deploy/systemd/* "${STAGE}/deploy/systemd/"
+            chmod +x "${STAGE}/warp-manager" "${STAGE}/update.sh" "${STAGE}/uninstall.sh"
+
+            tar -czf "dist/warp-manager-linux-${ARCH}.tar.gz" -C "${STAGE}" .
+            rm -rf "${STAGE}"
+          done
+
+          (cd dist && sha256sum warp-manager-linux-amd64.tar.gz warp-manager-linux-arm64.tar.gz > checksums.txt)
+          cat dist/checksums.txt
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            dist/warp-manager-linux-amd64.tar.gz
+            dist/warp-manager-linux-arm64.tar.gz
+            dist/checksums.txt
