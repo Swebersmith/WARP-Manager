@@ -2,6 +2,15 @@
 
 All notable changes to WARP Manager will be documented in this file.
 
+## [0.1.3] - 2026-12-02
+
+### Added
+- Live Hysteria2 applied-state inspection on Overview and Routing Rules pages (shows real `warp_manager_warp` outbound address, applied managed ACL rules read back from `config.yaml`, and In Sync / Pending Changes status badge).
+- Interactive Rule Match Tester (`POST /api/rules/test`) to test any domain, URL, or IP (TCP/UDP) and see the exact matched rule and resulting outbound (`WARP` / `DIRECT` / `REJECT`).
+
+### Fixed
+- Preserved `warp-manager:warp-manager` ownership on `/var/lib/warp-manager/backups` during `update.sh` and CLI backups.
+
 ## [0.1.2] - 2026-12-02
 
 ### Fixed

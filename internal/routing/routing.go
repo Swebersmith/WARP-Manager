@@ -430,6 +430,185 @@ func formatRaw(action string, rt config.RuleType, val string, proto config.RuleP
 	return fmt.Sprintf("%s(%s)", action, target)
 }
 
+// MatchResult describes which rule and outbound would handle a target domain or IP.
+type MatchResult struct {
+	Target       string             `json:"target"`
+	Proto        config.RuleProto   `json:"proto"`
+	Mode         config.RoutingMode `json:"mode"`
+	Outcome      string             `json:"outcome"` // "WARP", "DIRECT", "REJECT"
+	MatchedRule  string             `json:"matched_rule"`
+	CompiledLine string             `json:"compiled_line"`
+	Reason       string             `json:"reason"`
+}
+
+// MatchTarget evaluates a domain or IP against current rules and routing mode using the same logic as CompileHY2Inline.
+func MatchTarget(rules []config.RoutingRule, opts CompileOptions, rawTarget string, proto config.RuleProto) (MatchResult, error) {
+	target := strings.TrimSpace(strings.ToLower(rawTarget))
+	// Allow users to paste a URL like https://my.telegram.org/auth
+	if idx := strings.Index(target, "://"); idx >= 0 {
+		target = target[idx+3:]
+	}
+	if idx := strings.IndexAny(target, "/?#"); idx >= 0 {
+		target = target[:idx]
+	}
+	target = strings.TrimSuffix(target, ".")
+	if target == "" {
+		return MatchResult{}, errors.New("target domain or IP cannot be empty")
+	}
+	if proto == "" || proto == config.ProtoAll {
+		proto = config.ProtoTCP
+	}
+	if proto != config.ProtoTCP && proto != config.ProtoUDP {
+		return MatchResult{}, fmt.Errorf("invalid protocol: %q", proto)
+	}
+
+	outbound := opts.OutboundName
+	if outbound == "" {
+		outbound = "warp_manager_warp"
+	}
+
+	res := MatchResult{
+		Target: target,
+		Proto:  proto,
+		Mode:   opts.Mode,
+	}
+
+	if opts.Mode == config.ModeDirect {
+		res.Outcome = "DIRECT"
+		res.MatchedRule = "mode:direct"
+		res.CompiledLine = "direct(all)"
+		res.Reason = "Native Direct mode routes all traffic directly."
+		return res, nil
+	}
+
+	parsedIP, ipErr := netip.ParseAddr(target)
+	isIP := ipErr == nil
+	if !isIP && !domainRe.MatchString(target) {
+		return MatchResult{}, fmt.Errorf("invalid domain or IP address: %q", target)
+	}
+
+	sorted := SortRules(rules)
+
+	if opts.Mode == config.ModeGlobal {
+		for _, r := range sorted {
+			if !r.Enabled || r.Action == config.ActionWARP {
+				continue
+			}
+			if ruleMatchesTarget(r, target, isIP, parsedIP, proto) {
+				line, _ := formatRule(r, outbound, opts.FailoverBlock)
+				res.Outcome = string(r.Action)
+				res.MatchedRule = fmt.Sprintf("%s:%s (priority %d)", r.Type, r.Value, r.Priority)
+				res.CompiledLine = line
+				res.Reason = "Matched explicit override rule above Global WARP."
+				return res, nil
+			}
+		}
+		if opts.FailoverBlock {
+			res.Outcome = "REJECT"
+			res.MatchedRule = "failover:block"
+			res.CompiledLine = "reject(all)"
+			res.Reason = "Failover block policy is active to prevent native IP leak."
+			return res, nil
+		}
+		if opts.WarpSupportsUDP || proto == config.ProtoTCP {
+			res.Outcome = "WARP"
+			res.MatchedRule = "mode:global"
+			if opts.WarpSupportsUDP {
+				res.CompiledLine = fmt.Sprintf("%s(all)", outbound)
+			} else {
+				res.CompiledLine = fmt.Sprintf("%s(all, tcp)", outbound)
+			}
+			res.Reason = "Routed through WARP by Global WARP mode."
+			return res, nil
+		}
+		if opts.GlobalUDP == config.UDPPolicyReject {
+			res.Outcome = "REJECT"
+			res.MatchedRule = "global:udp-reject"
+			res.CompiledLine = "reject(all, udp)"
+			res.Reason = "Active WARP implementation is TCP-only and UDP policy is Reject."
+			return res, nil
+		}
+		res.Outcome = "DIRECT"
+		res.MatchedRule = "global:udp-direct"
+		res.CompiledLine = "direct(all, udp)"
+		res.Reason = "Active WARP implementation is TCP-only and UDP policy is Direct."
+		return res, nil
+	}
+
+	// Smart mode: evaluate enabled rules in priority order.
+	for _, r := range sorted {
+		if !r.Enabled {
+			continue
+		}
+		if !ruleMatchesTarget(r, target, isIP, parsedIP, proto) {
+			continue
+		}
+		res.MatchedRule = fmt.Sprintf("%s:%s (group=%s, priority=%d)", r.Type, r.Value, r.Group, r.Priority)
+		if r.Action == config.ActionWARP {
+			if opts.FailoverBlock {
+				res.Outcome = "REJECT"
+				res.CompiledLine = formatRaw("reject", r.Type, r.Value, proto)
+				res.Reason = "Matched WARP rule, currently blocked by Failover Block policy."
+				return res, nil
+			}
+			if !opts.WarpSupportsUDP && proto == config.ProtoUDP {
+				if opts.GlobalUDP == config.UDPPolicyReject {
+					res.Outcome = "REJECT"
+					res.CompiledLine = formatRaw("reject", r.Type, r.Value, config.ProtoUDP)
+					res.Reason = "Matched WARP rule, but active WARP backend is TCP-only and UDP policy is Reject."
+					return res, nil
+				}
+				res.Outcome = "DIRECT"
+				res.CompiledLine = formatRaw("direct", r.Type, r.Value, config.ProtoUDP)
+				res.Reason = "Matched WARP rule, but active WARP backend is TCP-only so UDP falls back to Direct."
+				return res, nil
+			}
+			res.Outcome = "WARP"
+			line, _ := formatRule(r, outbound, false)
+			res.CompiledLine = line
+			res.Reason = "Matched enabled WARP routing rule."
+			return res, nil
+		}
+		res.Outcome = string(r.Action)
+		line, _ := formatRule(r, outbound, false)
+		res.CompiledLine = line
+		res.Reason = "Matched explicit routing rule."
+		return res, nil
+	}
+
+	res.Outcome = "DIRECT"
+	res.MatchedRule = "fallback:direct"
+	res.CompiledLine = "direct(all)"
+	res.Reason = "No WARP rule matched; routed via VPS native direct egress."
+	return res, nil
+}
+
+func ruleMatchesTarget(r config.RoutingRule, target string, isIP bool, ip netip.Addr, proto config.RuleProto) bool {
+	if r.Proto != config.ProtoAll && r.Proto != proto {
+		return false
+	}
+	switch r.Type {
+	case config.RuleTypeDomain:
+		return !isIP && target == r.Value
+	case config.RuleTypeDomainSuffix:
+		return !isIP && (target == r.Value || strings.HasSuffix(target, "."+r.Value))
+	case config.RuleTypeIP:
+		if !isIP {
+			return false
+		}
+		ra, err := netip.ParseAddr(r.Value)
+		return err == nil && ra == ip
+	case config.RuleTypeCIDR:
+		if !isIP {
+			return false
+		}
+		pfx, err := netip.ParsePrefix(r.Value)
+		return err == nil && pfx.Contains(ip)
+	default:
+		return false
+	}
+}
+
 // ExportRulesJSON serializes rules for backup or sharing.
 func ExportRulesJSON(rules []config.RoutingRule) ([]byte, error) {
 	return json.MarshalIndent(SortRules(rules), "", "  ")

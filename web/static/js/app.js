@@ -193,6 +193,7 @@
             <div class="metric-label">${esc(t('overview.hy2'))}</div>
             <div class="metric-value">${statusBadge(hy.service_active, t('common.running'), hy.installed ? t('common.stopped') : t('common.notInstalled'))}</div>
             <div class="metric-sub mono">${esc(hy.version || hy.service_name || '--')} · ${esc(hy.listen || '--')}</div>
+            <div class="metric-sub">${hy.managed_outbound ? `WARP → <span class="mono">${esc(hy.managed_outbound_addr || '--')}</span> (${hy.managed_rule_count || 0} ACL)` : 'Native Direct (0 WARP ACL)'}</div>
           </div>
           <div class="metric-card">
             <div class="metric-label">${esc(t('overview.warp'))}</div>
@@ -497,6 +498,9 @@
       !q || r.value.toLowerCase().includes(q) || (r.group || '').toLowerCase().includes(q) || (r.comment || '').toLowerCase().includes(q)
     );
 
+    const appliedRules = preview.applied_rules || [];
+    const compiledLines = preview.lines || [];
+
     root.innerHTML = `
       <div class="stack">
         ${state.conflictsCache.length ? `
@@ -505,6 +509,47 @@
             ${state.conflictsCache.map((c) => `<div>• ${esc(c.message)}</div>`).join('')}
           </div>
         ` : ''}
+
+        <!-- Live Applied Status & Match Tester -->
+        <div class="grid-2">
+          <div class="panel stack">
+            <div class="panel-head" style="margin-bottom:0">
+              <h3 class="panel-title">${esc(t('rules.appliedTitle'))}</h3>
+              ${statusBadge(preview.in_sync, t('rules.appliedInSync'), t('rules.appliedPending'), !preview.in_sync)}
+            </div>
+            <div class="kv-list">
+              <div class="kv-row"><span class="kv-key">Hysteria2</span><span class="kv-val">${statusBadge(preview.hy2_active, t('common.running'), t('common.stopped'))}</span></div>
+              <div class="kv-row"><span class="kv-key">Config File</span><span class="kv-val mono">${esc(preview.hy2_config_path || '--')}</span></div>
+              <div class="kv-row"><span class="kv-key">Applied WARP Outbound</span><span class="kv-val mono">${preview.applied_outbound ? esc(preview.applied_outbound_addr || 'enabled') : 'Not mounted (Direct)'}</span></div>
+              <div class="kv-row"><span class="kv-key">Applied Managed ACL</span><span class="kv-val num">${appliedRules.length} rules</span></div>
+            </div>
+            <div>
+              <button type="button" id="rules-apply-top-btn" class="btn ${preview.in_sync ? 'btn-secondary' : 'btn-primary'} btn-sm">${esc(t('rules.applyHY2'))}</button>
+            </div>
+          </div>
+
+          <form id="rule-test-form" class="panel form-stack">
+            <div>
+              <h3 class="panel-title">${esc(t('rules.testerTitle'))}</h3>
+              <p class="panel-desc">${esc(t('rules.testerDesc'))}</p>
+            </div>
+            <div class="form-row">
+              <div class="field" style="grid-column:span 2">
+                <label>Domain / URL / IP</label>
+                <input id="rule-test-target" type="text" placeholder="my.telegram.org / chatgpt.com / 149.154.167.51" required>
+              </div>
+              <div class="field">
+                <label>Protocol</label>
+                <select id="rule-test-proto">
+                  <option value="tcp">TCP</option>
+                  <option value="udp">UDP</option>
+                </select>
+              </div>
+            </div>
+            <div><button type="submit" class="btn btn-primary btn-sm">Test Match</button></div>
+            <div id="rule-test-result" class="muted" style="font-size:12.5px"></div>
+          </form>
+        </div>
 
         <div class="panel">
           <div class="panel-head">
@@ -622,9 +667,15 @@
           </div>
         </div>
 
-        <div class="panel">
-          <div class="panel-head"><h3 class="panel-title">${esc(t('rules.preview'))} (${esc(preview.mode)})</h3></div>
-          <pre class="code-block">${esc((preview.lines || []).join('\n') || '# Direct mode: no managed ACL lines')}</pre>
+        <div class="grid-2">
+          <div class="panel">
+            <div class="panel-head"><h3 class="panel-title">${esc(t('rules.appliedRules'))}</h3></div>
+            <pre class="code-block">${esc(appliedRules.join('\n') || '# No managed WARP ACL currently written in config.yaml')}</pre>
+          </div>
+          <div class="panel">
+            <div class="panel-head"><h3 class="panel-title">${esc(t('rules.preview'))} (${esc(preview.mode)})</h3></div>
+            <pre class="code-block">${esc(compiledLines.join('\n') || '# Direct mode: no managed ACL lines')}</pre>
+          </div>
         </div>
       </div>
     `;
@@ -662,15 +713,39 @@
       }
     });
 
-    document.getElementById('rules-apply-btn').addEventListener('click', async (e) => {
-      await withButtonBusy(e.currentTarget, async () => {
+    const doApplyHY2 = async (btn) => {
+      await withButtonBusy(btn, async () => {
         try {
           await API.post('/api/hysteria/apply', {});
           toast('Applied rules to Hysteria2 successfully', 'ok');
+          renderRules(root);
         } catch (err) {
           toast(err.message, 'err');
         }
       });
+    };
+
+    document.getElementById('rules-apply-btn').addEventListener('click', (e) => doApplyHY2(e.currentTarget));
+    document.getElementById('rules-apply-top-btn').addEventListener('click', (e) => doApplyHY2(e.currentTarget));
+
+    document.getElementById('rule-test-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const target = document.getElementById('rule-test-target').value.trim();
+      const proto = document.getElementById('rule-test-proto').value;
+      const out = document.getElementById('rule-test-result');
+      try {
+        const r = await API.post('/api/rules/test', { target, proto });
+        const badgeCls = r.outcome === 'WARP' ? 'badge-accent' : (r.outcome === 'REJECT' ? 'badge-err' : 'badge-neutral');
+        out.innerHTML = `
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <span class="badge ${badgeCls}">${esc(r.outcome)}</span>
+            <span class="mono">${esc(r.compiled_line)}</span>
+          </div>
+          <div style="margin-top:6px">${esc(r.reason)} <span class="mono muted">(${esc(r.matched_rule)})</span></div>
+        `;
+      } catch (err) {
+        out.innerHTML = `<span class="badge badge-err">${esc(err.message)}</span>`;
+      }
     });
 
     document.getElementById('rules-export-btn').addEventListener('click', () => {

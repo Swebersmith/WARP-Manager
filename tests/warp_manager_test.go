@@ -358,6 +358,32 @@ func TestRoutingConflictDetection(t *testing.T) {
 	}
 }
 
+func TestRoutingMatchTarget(t *testing.T) {
+	rules := []config.RoutingRule{
+		{ID: "r1", Group: "telegram_api", Type: config.RuleTypeDomain, Value: "my.telegram.org", Proto: config.ProtoAll, Action: config.ActionWARP, Enabled: true, Priority: 10},
+		{ID: "r2", Group: "telegram", Type: config.RuleTypeCIDR, Value: "149.154.160.0/20", Proto: config.ProtoAll, Action: config.ActionWARP, Enabled: true, Priority: 20},
+	}
+	opts := routing.CompileOptions{
+		Mode:            config.ModeSmart,
+		OutboundName:    "warp_manager_warp",
+		WarpSupportsUDP: false,
+		GlobalUDP:       config.UDPPolicyReject,
+	}
+
+	m1, err := routing.MatchTarget(rules, opts, "https://my.telegram.org/auth", config.ProtoTCP)
+	if err != nil || m1.Outcome != "WARP" {
+		t.Fatalf("expected WARP for my.telegram.org TCP, got %+v err=%v", m1, err)
+	}
+	m2, err := routing.MatchTarget(rules, opts, "example.com", config.ProtoTCP)
+	if err != nil || m2.Outcome != "DIRECT" {
+		t.Fatalf("expected DIRECT for unmatched example.com, got %+v err=%v", m2, err)
+	}
+	m3, err := routing.MatchTarget(rules, opts, "149.154.167.51", config.ProtoUDP)
+	if err != nil || m3.Outcome != "REJECT" {
+		t.Fatalf("expected REJECT for UDP on TCP-only WARP with UDPPolicyReject, got %+v err=%v", m3, err)
+	}
+}
+
 // 7. Failover Hysteresis, Block Policy & Auto-Recovery
 func TestFailoverAndRecovery(t *testing.T) {
 	dir := t.TempDir()

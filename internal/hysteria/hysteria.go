@@ -30,22 +30,24 @@ var (
 
 // Status describes the detected Hysteria2 installation and configuration summary.
 type Status struct {
-	Installed        bool     `json:"installed"`
-	Version          string   `json:"version"`
-	BinaryPath       string   `json:"binary_path"`
-	ServiceName      string   `json:"service_name"`
-	ServiceActive    bool     `json:"service_active"`
-	ServiceState     string   `json:"service_state"`
-	ConfigPath       string   `json:"config_path"`
-	ConfigExists     bool     `json:"config_exists"`
-	Listen           string   `json:"listen"`
-	ACLMode          string   `json:"acl_mode"` // "none", "inline", "file", "rules", "rulesFile"
-	ACLConflict      bool     `json:"acl_conflict"`
-	OutboundNames    []string `json:"outbound_names"`
-	ManagedOutbound  bool     `json:"managed_outbound"`
-	ManagedRuleCount int      `json:"managed_rule_count"`
-	UserRuleCount    int      `json:"user_rule_count"`
-	Integrated       bool     `json:"integrated"`
+	Installed           bool     `json:"installed"`
+	Version             string   `json:"version"`
+	BinaryPath          string   `json:"binary_path"`
+	ServiceName         string   `json:"service_name"`
+	ServiceActive       bool     `json:"service_active"`
+	ServiceState        string   `json:"service_state"`
+	ConfigPath          string   `json:"config_path"`
+	ConfigExists        bool     `json:"config_exists"`
+	Listen              string   `json:"listen"`
+	ACLMode             string   `json:"acl_mode"` // "none", "inline", "file", "rules", "rulesFile"
+	ACLConflict         bool     `json:"acl_conflict"`
+	OutboundNames       []string `json:"outbound_names"`
+	ManagedOutbound     bool     `json:"managed_outbound"`
+	ManagedOutboundAddr string   `json:"managed_outbound_addr,omitempty"`
+	ManagedRuleCount    int      `json:"managed_rule_count"`
+	ManagedRules        []string `json:"managed_rules,omitempty"`
+	UserRuleCount       int      `json:"user_rule_count"`
+	Integrated          bool     `json:"integrated"`
 }
 
 // ApplyParams defines parameters for applying WARP routing to Hysteria2 config.
@@ -238,6 +240,11 @@ func inspectYAML(raw, outboundName string, out *Status) {
 				out.OutboundNames = append(out.OutboundNames, name.Value)
 				if name.Value == outboundName {
 					out.ManagedOutbound = true
+					if s5 := findMapVal(item, "socks5"); s5 != nil {
+						if addr := findMapVal(s5, "addr"); addr != nil && addr.Kind == yaml.ScalarNode {
+							out.ManagedOutboundAddr = addr.Value
+						}
+					}
 				}
 			}
 		}
@@ -258,6 +265,7 @@ func inspectYAML(raw, outboundName string, out *Status) {
 			for _, item := range inl.Content {
 				if isManagedRuleNode(item) {
 					out.ManagedRuleCount++
+					out.ManagedRules = append(out.ManagedRules, item.Value)
 				} else {
 					out.UserRuleCount++
 				}

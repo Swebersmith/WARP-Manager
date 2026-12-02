@@ -86,6 +86,7 @@ func (a *App) registerRoutes() {
 	a.mux.HandleFunc("POST /api/rules/import", a.requireAuth(a.handleImportRules, true))
 	a.mux.HandleFunc("GET /api/rules/export", a.requireAuth(a.handleExportRules, false))
 	a.mux.HandleFunc("GET /api/rules/preview", a.requireAuth(a.handlePreviewACL, false))
+	a.mux.HandleFunc("POST /api/rules/test", a.requireAuth(a.handleTestRuleMatch, true))
 
 	// Network diagnostics
 	a.mux.HandleFunc("GET /api/network/quick-sites", a.requireAuth(a.handleQuickSites, false))
@@ -837,19 +838,76 @@ func (a *App) handleExportRules(w http.ResponseWriter, _ *http.Request, _ auth.S
 	_, _ = w.Write(data)
 }
 
-func (a *App) handlePreviewACL(w http.ResponseWriter, _ *http.Request, _ auth.Session) {
+func (a *App) handlePreviewACL(w http.ResponseWriter, r *http.Request, _ auth.Session) {
 	st := a.Store.Get()
+	failoverBlock := st.FailoverState.InFailover && st.Failover.Action == config.FailoverBlock
 	lines, err := routing.CompileHY2Inline(st.Rules, routing.CompileOptions{
 		Mode:            st.RoutingMode,
 		OutboundName:    st.Hysteria.OutboundName,
 		WarpSupportsUDP: config.SupportsUDP(st.WARPImpl),
 		GlobalUDP:       st.GlobalUDP,
+		FailoverBlock:   failoverBlock,
 	})
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"mode": st.RoutingMode, "lines": lines})
+
+	hy := a.HY2.Detect(r.Context())
+	expectedAddr := ""
+	if st.RoutingMode != config.ModeDirect && st.PortForImpl(st.WARPImpl) > 0 {
+		expectedAddr = fmt.Sprintf("127.0.0.1:%d", st.PortForImpl(st.WARPImpl))
+	}
+	inSync := equalStringSlices(lines, hy.ManagedRules) &&
+		((st.RoutingMode == config.ModeDirect && !hy.ManagedOutbound) ||
+			(st.RoutingMode != config.ModeDirect && hy.ManagedOutbound && hy.ManagedOutboundAddr == expectedAddr))
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"mode":                  st.RoutingMode,
+		"lines":                 lines,
+		"hy2_active":            hy.ServiceActive,
+		"hy2_config_path":       hy.ConfigPath,
+		"applied_outbound":      hy.ManagedOutbound,
+		"applied_outbound_addr": hy.ManagedOutboundAddr,
+		"applied_rules":         hy.ManagedRules,
+		"in_sync":               inSync,
+	})
+}
+
+func (a *App) handleTestRuleMatch(w http.ResponseWriter, r *http.Request, _ auth.Session) {
+	var body struct {
+		Target string           `json:"target"`
+		Proto  config.RuleProto `json:"proto"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid payload")
+		return
+	}
+	st := a.Store.Get()
+	res, err := routing.MatchTarget(st.Rules, routing.CompileOptions{
+		Mode:            st.RoutingMode,
+		OutboundName:    st.Hysteria.OutboundName,
+		WarpSupportsUDP: config.SupportsUDP(st.WARPImpl),
+		GlobalUDP:       st.GlobalUDP,
+		FailoverBlock:   st.FailoverState.InFailover && st.Failover.Action == config.FailoverBlock,
+	}, body.Target, body.Proto)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func equalStringSlices(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *App) handleQuickSites(w http.ResponseWriter, _ *http.Request, _ auth.Session) {
