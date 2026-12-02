@@ -7,7 +7,7 @@ set -euo pipefail
 
 REPO_OWNER="${WARP_MANAGER_OWNER:-Swebersmith}"
 REPO_NAME="${WARP_MANAGER_REPO:-WARP-Manager}"
-VERSION="${WARP_MANAGER_VERSION:-latest}"
+TARGET_VERSION="${WARP_MANAGER_VERSION:-latest}"
 LISTEN_PORT="${WARP_MANAGER_PORT:-18080}"
 NON_INTERACTIVE=0
 
@@ -54,7 +54,7 @@ EOF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -y|--non-interactive) NON_INTERACTIVE=1; shift ;;
-    --version) VERSION="${2:?missing version}"; shift 2 ;;
+    --version) TARGET_VERSION="${2:?missing version}"; shift 2 ;;
     --port) LISTEN_PORT="${2:?missing port}"; shift 2 ;;
     --repo)
       IFS='/' read -r REPO_OWNER REPO_NAME <<< "${2:?missing repo}"
@@ -80,11 +80,13 @@ check_system() {
     log_error "无法读取 /etc/os-release，暂不支持此系统。"
     exit 1
   fi
-  # shellcheck disable=SC1091
-  source /etc/os-release
-  local os_id="${ID:-unknown}"
-  local os_ver="${VERSION_ID:-unknown}"
-  log_info "检测到系统: ${PRETTY_NAME:-${os_id} ${os_ver}}"
+  local os_id os_ver os_pretty
+  os_id="$(awk -F= '$1=="ID"{gsub(/"/,"",$2); print $2}' /etc/os-release | head -n1)"
+  os_ver="$(awk -F= '$1=="VERSION_ID"{gsub(/"/,"",$2); print $2}' /etc/os-release | head -n1)"
+  os_pretty="$(awk -F= '$1=="PRETTY_NAME"{gsub(/"/,"",$2); print $2}' /etc/os-release | head -n1)"
+  os_id="${os_id:-unknown}"
+  os_ver="${os_ver:-unknown}"
+  log_info "检测到系统: ${os_pretty:-${os_id} ${os_ver}}"
 
   case "${os_id}" in
     ubuntu)
@@ -161,7 +163,7 @@ check_existing_env() {
 }
 
 resolve_version() {
-  if [[ "${VERSION}" != "latest" ]]; then
+  if [[ "${TARGET_VERSION}" != "latest" ]]; then
     return
   fi
   log_info "正在查询 ${REPO_OWNER}/${REPO_NAME} 最新稳定 Release..."
@@ -172,14 +174,14 @@ resolve_version() {
     log_error "无法获取最新 Release 版本号（请确认仓库 ${REPO_OWNER}/${REPO_NAME} 已发布 Release，或使用 --version 指定版本）。"
     exit 1
   fi
-  VERSION="${tag}"
-  log_info "目标安装版本: ${VERSION}"
+  TARGET_VERSION="${tag}"
+  log_info "目标安装版本: ${TARGET_VERSION}"
 }
 
 download_and_verify() {
   TMP_DIR="$(mktemp -d /tmp/warp-manager-install.XXXXXX)"
   local asset="warp-manager-linux-${ARCH}.tar.gz"
-  local base_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${VERSION}"
+  local base_url="https://github.com/${REPO_OWNER}/${REPO_NAME}/releases/download/${TARGET_VERSION}"
 
   log_info "下载 ${asset} ..."
   curl -fsSL "${base_url}/${asset}" -o "${TMP_DIR}/${asset}"
@@ -326,7 +328,7 @@ main() {
   check_existing_env
   resolve_version
   if [[ ${NON_INTERACTIVE} -eq 0 ]]; then
-    read -r -p "即将安装 WARP Manager ${VERSION}（仅监听 127.0.0.1:${LISTEN_PORT}），是否继续? [Y/n] " ans
+    read -r -p "即将安装 WARP Manager ${TARGET_VERSION}（仅监听 127.0.0.1:${LISTEN_PORT}），是否继续? [Y/n] " ans
     if [[ "${ans:-Y}" =~ ^[Nn]$ ]]; then
       echo "已取消安装。"
       exit 0
