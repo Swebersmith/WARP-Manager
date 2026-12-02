@@ -2,6 +2,11 @@
 
 All notable changes to WARP Manager will be documented in this file.
 
+## [0.1.1] - 2026-12-02
+
+### Security
+- Upgraded Go toolchain to 1.27 and updated `golang.org/x/crypto` (v0.59.0), `golang.org/x/net` (v0.63.0), and `golang.org/x/sys` (v0.50.0) to clear `govulncheck` security scans cleanly.
+
 ## [0.1.0] - 2026-12-02
 
 ### Added
