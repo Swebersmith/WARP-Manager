@@ -122,6 +122,12 @@ install -m 0755 -o root -g root "${TMP_DIR}/warp-manager" "${BIN_DIR}/warp-manag
 [[ -f "${TMP_DIR}/update.sh" ]] && install -m 0755 -o root -g root "${TMP_DIR}/update.sh" "${SHARE_DIR}/update.sh"
 [[ -f "${TMP_DIR}/uninstall.sh" ]] && install -m 0755 -o root -g root "${TMP_DIR}/uninstall.sh" "${SHARE_DIR}/uninstall.sh"
 
+# Ensure systemd unit does not block privileged helper from writing /etc or /usr via ProtectSystem
+if [[ -f /etc/systemd/system/warp-manager.service ]] && grep -q '^ProtectSystem=' /etc/systemd/system/warp-manager.service; then
+  sed -i '/^ProtectSystem=/d; /^ReadWritePaths=/d' /etc/systemd/system/warp-manager.service
+  systemctl daemon-reload
+fi
+
 systemctl start "${SERVICE}"
 
 LISTEN_PORT="$(sed -n 's/.*--listen[[:space:]]\+127\.0\.0\.1:\([0-9]\+\).*/\1/p' /etc/systemd/system/warp-manager.service 2>/dev/null | head -n1)"

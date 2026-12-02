@@ -95,7 +95,7 @@
     document.getElementById('login-view').classList.add('hidden');
     document.getElementById('app-shell').classList.remove('hidden');
     document.getElementById('sidebar-user').textContent = state.user;
-    document.getElementById('app-version').textContent = state.version;
+    document.getElementById('app-version').textContent = String(state.version || '').replace(/^v/, '');
     navigate(state.page);
   }
 

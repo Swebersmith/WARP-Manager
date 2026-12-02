@@ -2,6 +2,13 @@
 
 All notable changes to WARP Manager will be documented in this file.
 
+## [0.1.2] - 2026-12-02
+
+### Fixed
+- Removed `ProtectSystem=full` from `warp-manager.service` so the allowlisted `warp-manager-helper` subprocess does not inherit a read-only mount namespace for `/usr` and `/etc` when installing WARP/usque or updating Hysteria2 config (the server remains unprivileged as user `warp-manager`).
+- Set `warp-manager:warp-manager` ownership (`0600`) on `/etc/warp-manager/usque/config.json` after `usque register` so `warp-manager-usque.service` can read it reliably.
+- Fixed duplicate `vv` version prefix in the sidebar footer.
+
 ## [0.1.1] - 2026-12-02
 
 ### Security

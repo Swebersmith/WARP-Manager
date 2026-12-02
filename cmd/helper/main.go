@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -391,7 +392,18 @@ func handleUsqueRegister(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return config.AtomicWriteFile(cfgPath, data, 0o640)
+	if err := config.AtomicWriteFile(cfgPath, data, 0o600); err != nil {
+		return err
+	}
+	if u, err := user.Lookup("warp-manager"); err == nil {
+		uid, errU := strconv.Atoi(u.Uid)
+		gid, errG := strconv.Atoi(u.Gid)
+		if errU == nil && errG == nil {
+			_ = os.Chown(filepath.Dir(cfgPath), uid, gid)
+			_ = os.Chown(cfgPath, uid, gid)
+		}
+	}
+	return nil
 }
 
 func handleUsqueService(ctx context.Context, args []string) error {

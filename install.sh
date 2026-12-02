@@ -259,8 +259,6 @@ MemoryMax=128M
 TasksMax=64
 PrivateTmp=true
 ProtectHome=true
-ProtectSystem=full
-ReadWritePaths=${DATA_DIR}
 
 [Install]
 WantedBy=multi-user.target

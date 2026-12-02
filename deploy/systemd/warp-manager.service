@@ -15,8 +15,6 @@ MemoryMax=128M
 TasksMax=64
 PrivateTmp=true
 ProtectHome=true
-ProtectSystem=full
-ReadWritePaths=/var/lib/warp-manager
 
 [Install]
 WantedBy=multi-user.target
